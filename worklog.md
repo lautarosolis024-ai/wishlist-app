@@ -1,35 +1,59 @@
-# Wishlist Universal App — Worklog
-
 ---
 Task ID: 1
-Agent: Super Z (Main)
-Task: Read Apple HIG and build complete wishlist app
+Agent: main
+Task: Fix image deduplication bug in scrape/route.ts
 
 Work Log:
-- Read Apple HIG main page, materials, layout, buttons, tab bars, sheets, lists, navigation, color, icons, accessibility pages
-- Read Liquid Glass documentation and Adopting Liquid Glass guide
-- Extracted iOS typography specs (Large Title 31pt, Title 1 25pt, Title 2 19pt, Title 3 17pt, Headline 14pt, Body 14pt, etc.)
-- Extracted Liquid Glass specs (blur 40-50px, saturate 1.8-2, glass border, highlights)
-- Extracted layout specs (safe areas, margins, corner radii)
-- Extracted tab bar specs (floating Liquid Glass, blur 50px, saturate 2)
-- Extracted sheet specs (drag handle, detents, corner radii 20pt top)
-- Extracted color system (dynamic colors, semantic colors, accent/tint)
-- Initialized Next.js project with fullstack-dev skill
-- Created Prisma schema with WishlistItem and UserProfile models
-- Created API routes: /api/items (GET, POST), /api/items/[id] (GET, PATCH, DELETE), /api/scrape (POST), /api/profile (GET, PUT), /api/recommend-size (POST)
-- Created zai.ts SDK singleton for z-ai-web-dev-sdk
-- Created globals.css with complete Apple HIG design system: typography classes, Liquid Glass effects, shimmer animation, touch feedback, carousel styles, safe areas
-- Created providers.tsx with QueryClientProvider
-- Created layout.tsx with Geist fonts, Providers wrapper, Toaster
-- Created page.tsx with complete UI: ImageCarousel, BottomSheet, AddItemSheet, ProfileSheet, ItemDetailSheet, WishlistItemCard, EmptyState, main WishListApp
-- All features implemented: auto-scraping, image extraction, size recommendation, price tracking, CRUD, search/filter, category pills, floating tab bar
-- Fixed lint errors: setState in effect, unused eslint-disable directives
-- All APIs tested and working
-- Page renders successfully (200 status)
+- Analyzed the image deduplication bug: upgradeTiendaNubeThumbnail creates different URLs (.jpg vs .webp) for same image
+- Added getImageBaseKey() function to extract canonical base key from URLs (removes size suffixes and extensions)
+- Added pickBestUrl() function to select best URL per base key (prefer -1024-1024 resolution, .webp format)
+- Added deduplicateByBaseKey() function for smart dedup preserving first-seen order
+- Fixed TiendaNube early exit to use deduplicateByBaseKey() instead of simple Set
+- Fixed final deduplication to also apply base-key dedup after exact URL dedup
+- Fixed LLM index deduplication with [...new Set(productIndices)] before URL mapping
+- Improved LLM prompt to be clearer about including ALL product images
+- Added error handling for page_reader and timeout for LLM call
 
 Stage Summary:
-- Complete wishlist app with Apple HIG design
-- 5 API endpoints working
-- Scrape tested with Nike Argentina (successfully extracts title, price, brand, store, category)
-- SQLite database with 2 models
-- Design system based on Apple HIG: Liquid Glass, spring animations, typography, spacing
+- Image deduplication bug fixed with 3 new utility functions
+- LLM filtering improved to not exclude valid product images
+- Error handling and timeout added for robustness
+- TypeScript compiles clean, Next.js build passes
+
+---
+Task ID: 2
+Agent: main
+Task: Code quality improvements and UI refinements
+
+Work Log:
+- Added subtle scale animation on carousel images (motion.div with scale 0.95 → 1)
+- Added image counter indicator (e.g., 2/5) next to carousel dots
+- Improved empty wishlist state with supported store pills
+- Better category pill styling with shadow and hover effects
+- Smoother carousel dot width animation (cubic-bezier)
+- Added glass-card hover effects in CSS
+- Fixed sheetVariants TypeScript error (ease: 'easeIn' as const)
+
+Stage Summary:
+- UI polished with Apple HIG-style animations and feedback
+- Carousel UX improved with counter and smoother transitions
+- Empty state more informative
+
+---
+Task ID: 3
+Agent: main
+Task: Prepare for Vercel deployment and GitHub push
+
+Work Log:
+- Switched Prisma from SQLite to PostgreSQL for Vercel compatibility
+- Added postinstall script (prisma generate) to package.json
+- Created .env.example with DATABASE_URL template
+- Updated next.config.ts: removed standalone output, added remote image patterns
+- Updated build script to include prisma generate
+- Updated .gitignore to allow .env.example and exclude db files
+- Committed all changes
+
+Stage Summary:
+- App is ready for Vercel deployment
+- User needs to: 1) Create GitHub repo, 2) Add remote and push, 3) Set up Vercel Postgres, 4) Deploy
+- No gh CLI or SSH keys available for automated push
