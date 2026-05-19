@@ -30,26 +30,44 @@ yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
 
-# env files (can opt-in for committing if needed)
+# env files (commit .env.example but NOT .env)
 .env*
 !.env.example
 
 # vercel
 .vercel
 
-
 # typescript
 *.tsbuildinfo
 next-env.d.ts
 local-*
-.claude
-.z-ai-config
-*.log
+
+# Local database
+db/
+*.db
+
+# Temporary binaries
+gh_bin
+
+# Log files
 dev.log
 dev.out.log
-test
-prompt
-
 server.log
+
+# AI/agent config
+.claude
+.z-ai-config
+
 # Skills directory
-/skills/db/*.db
+/skills/
+
+# Dev artifacts
+hig_*.json
+tn_*.json
+/download/
+/examples/
+worklog.md
+
+# Misc
+prompt
+test
