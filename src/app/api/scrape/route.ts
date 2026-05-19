@@ -164,6 +164,74 @@ function isProductImageUrl(url: string): boolean {
   return productSignals.some(s => lower.includes(s))
 }
 
+// ============ IMAGE BASE KEY (DEDUPLICATION) ============
+// Extracts a canonical key from a URL so that images that are the same
+// photo but served at different sizes/formats get the same key.
+// e.g. "img_5657-1024-1024.jpg" and "img_5657-480-0.webp" both become "img_5657"
+
+function getImageBaseKey(url: string): string {
+  try {
+    const pathname = new URL(url).pathname
+    // Get the filename (last segment)
+    const parts = pathname.split('/')
+    const filename = parts[parts.length - 1] || ''
+    // Remove size suffixes like -1024-1024, -200-200, -NNN-0, -NNNxNNN
+    let base = filename
+      .replace(/-\d+-\d+(?=\.|$)/i, '') // -1024-1024 or -200-200
+      .replace(/-\d+-0(?=\.|$)/i, '')     // -480-0 or -240-0
+      .replace(/-\d+x\d+(?=\.|$)/i, '')  // -1024x1024
+    // Remove file extension
+    base = base.replace(/\.(?:jpg|jpeg|png|webp|avif|gif)$/i, '')
+    return base.toLowerCase()
+  } catch {
+    return url.toLowerCase()
+  }
+}
+
+// For a group of URLs sharing the same base key, pick the best one.
+// Prefer: 1024x1024 size, then webp format, then first occurrence.
+function pickBestUrl(urls: string[]): string {
+  if (urls.length <= 1) return urls[0] || ''
+
+  // Score each URL
+  let best = urls[0]
+  let bestScore = -1
+  for (const u of urls) {
+    let score = 0
+    const lower = u.toLowerCase()
+    // Prefer 1024-1024 (highest resolution we upgrade to)
+    if (lower.includes('-1024-1024')) score += 10
+    // Prefer webp (modern format)
+    if (lower.endsWith('.webp')) score += 3
+    // Prefer .jpg over other legacy formats
+    if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) score += 1
+    // Penalize small sizes
+    if (/-\d{2,3}-\d{2,3}/.test(lower) && !lower.includes('-1024-1024')) score -= 5
+    if (score > bestScore) {
+      bestScore = score
+      best = u
+    }
+  }
+  return best
+}
+
+// Deduplicate an array of image URLs by their base key, keeping the best URL per group.
+function deduplicateByBaseKey(images: string[]): string[] {
+  const groups = new Map<string, string[]>()
+  const order: string[] = [] // preserve first-seen order of base keys
+
+  for (const url of images) {
+    const key = getImageBaseKey(url)
+    if (!groups.has(key)) {
+      groups.set(key, [])
+      order.push(key)
+    }
+    groups.get(key)!.push(url)
+  }
+
+  return order.map(key => pickBestUrl(groups.get(key)!))
+}
+
 // ============ JS-DATA EXTRACTION (CRITICAL) ============
 // Many stores embed product data in <script> tags as JSON objects
 // This is the MOST RELIABLE way to get product images
@@ -442,8 +510,10 @@ function extractProductImages(html: string, url: string, jsData: ExtractedJsData
   // We can trust the JS data completely.
   if (isTiendaNube(url) && allCandidates.size > 0) {
     console.log('[SCRAPE] TiendaNube early exit: allCandidates size =', allCandidates.size)
-    // Deduplicate and return
-    const uniqueImages = [...new Set(allCandidates.keys())]
+    // Deduplicate by exact URL first, then by base key to remove same-image variants
+    const exactUnique = [...new Set(allCandidates.keys())]
+    const uniqueImages = deduplicateByBaseKey(exactUnique)
+    console.log('[SCRAPE] TiendaNube dedup: exact unique =', exactUnique.length, 'base-key unique =', uniqueImages.length)
     // Also check for size guide images among JS data
     for (const img of jsData.images) {
       if (isLikelySizeGuideImage(img)) {
@@ -832,9 +902,16 @@ export async function POST(req: NextRequest) {
     const zai = await getZAI()
 
     // Step 1: Fetch the page HTML
-    const pageResult = await zai.functions.invoke('page_reader', { url })
-    const html: string = pageResult.data?.html || ''
-    const pageTitle: string = pageResult.data?.title || ''
+    let html = ''
+    let pageTitle = ''
+    try {
+      const pageResult = await zai.functions.invoke('page_reader', { url })
+      html = pageResult.data?.html || ''
+      pageTitle = pageResult.data?.title || ''
+    } catch (err) {
+      console.error('[SCRAPE] page_reader error:', err)
+      return NextResponse.json({ error: 'Could not fetch page content. The URL may be inaccessible.' }, { status: 422 })
+    }
 
     if (!html || html.length < 100) {
       return NextResponse.json({ error: 'Could not fetch page content' }, { status: 422 })
@@ -929,17 +1006,26 @@ Rules:
 - For TiendaNube stores: product images all come from /stores/XXX/products/ path. The ACTUAL product images share a sequential naming pattern (like img_5657, img_5659, img_5660) while RELATED PRODUCT images have completely different name patterns (like img_4086, e28f5f61). Only include images with the SAME naming prefix as the first few images.
 - Look at the first 2-3 images: they likely share a similar hash/prefix pattern. The remaining images with different patterns are from related products.
 - If you see duplicate URLs (same image at different sizes), only count the unique ones once.
+- Include ALL images that show the product from different angles. Do NOT exclude images just because they have a similar URL pattern. If images differ only by file extension or size suffix (e.g. img_5657-1024-1024.jpg vs img_5657-480-0.webp), treat them as the SAME image and include only ONE of them (prefer the highest resolution / -1024-1024 version).
 - Return ONLY the JSON, nothing else.`
 
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON, no markdown or explanation.' },
-        { role: 'user', content: prompt },
-      ],
-      temperature: 0.1,
-    })
-
-    const llmResponse = completion.choices?.[0]?.message?.content || '{}'
+    let llmResponse = '{}'
+    try {
+      const completion = await Promise.race([
+        zai.chat.completions.create({
+          messages: [
+            { role: 'system', content: 'You are a precise data extraction assistant. Return only valid JSON, no markdown or explanation.' },
+            { role: 'user', content: prompt },
+          ],
+          temperature: 0.1,
+        }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('LLM timeout')), 30000)),
+      ])
+      llmResponse = completion.choices?.[0]?.message?.content || '{}'
+    } catch (err) {
+      console.error('[SCRAPE] LLM error:', err)
+      // Continue with fallback data
+    }
     let extracted: Record<string, unknown>
     try {
       const jsonStr = llmResponse.replace(/```json\s*/g, '').replace(/```\s*/g, '').trim()
@@ -953,7 +1039,9 @@ Rules:
     const productIndices = extracted.productImageIndices as number[] | undefined
     console.log('[SCRAPE] LLM productImageIndices:', productIndices, 'rawImages:', rawImages.length)
     if (productIndices && productIndices.length > 0 && rawImages.length > 0) {
-      const selected = productIndices
+      // Deduplicate LLM indices before mapping (LLM may return duplicate indices)
+      const uniqueIndices = [...new Set(productIndices)]
+      const selected = uniqueIndices
         .filter(i => i >= 1 && i <= rawImages.length)
         .map(i => rawImages[i - 1])
       if (selected.length > 0) {
@@ -961,14 +1049,18 @@ Rules:
       }
     }
 
-    // Deduplicate final images (same image at different resolutions becomes same URL after upgrade)
+    // Deduplicate final images: first by exact URL, then by base key
+    // Exact URL dedup (same image at different resolutions becomes same URL after upgrade)
     const seenUrls = new Set<string>()
-    finalImages = finalImages.filter(url => {
+    const exactDeduped = finalImages.filter(url => {
       const normalized = url.trim().toLowerCase()
       if (seenUrls.has(normalized)) return false
       seenUrls.add(normalized)
       return true
     })
+    // Base-key dedup (same image at different sizes/formats that produce different URLs)
+    finalImages = deduplicateByBaseKey(exactDeduped)
+    console.log('[SCRAPE] Final dedup: exact =', exactDeduped.length, 'base-key =', finalImages.length)
 
     // Also check if LLM identified size guide images
     const sizeGuideIndices = extracted.sizeGuideImageIndices as number[] | undefined

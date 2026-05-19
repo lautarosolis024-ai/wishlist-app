@@ -135,7 +135,7 @@ const cardVariants = {
 const sheetVariants = {
   hidden: { y: '100%' },
   visible: { y: 0, transition: SPRING_GENTLE },
-  exit: { y: '100%', transition: { duration: 0.25, ease: 'easeIn' } },
+  exit: { y: '100%', transition: { duration: 0.25, ease: 'easeIn' as const } },
 }
 
 const overlayVariants = {
@@ -175,7 +175,12 @@ function ImageCarousel({ images, title }: { images: string[]; title: string }) {
       >
         {images.map((img, i) => (
           <div key={i} className="carousel-slide">
-            <div className="w-full aspect-square bg-muted/30">
+            <motion.div
+              className="w-full aspect-square bg-muted/30"
+              initial={{ scale: 0.95, opacity: 0.8 }}
+              animate={{ scale: 1, opacity: 1 }}
+              transition={{ duration: 0.3, ease: 'easeOut' }}
+            >
               <img
                 src={img}
                 alt={`${title} - imagen ${i + 1}`}
@@ -185,12 +190,12 @@ function ImageCarousel({ images, title }: { images: string[]; title: string }) {
                   (e.target as HTMLImageElement).style.display = 'none'
                 }}
               />
-            </div>
+            </motion.div>
           </div>
         ))}
       </div>
       {images.length > 1 && (
-        <div className="flex justify-center gap-1.5 mt-3">
+        <div className="flex justify-center items-center gap-1.5 mt-3">
           {images.map((_, i) => (
             <button
               key={i}
@@ -202,6 +207,9 @@ function ImageCarousel({ images, title }: { images: string[]; title: string }) {
               aria-label={`Imagen ${i + 1}`}
             />
           ))}
+          <span className="text-caption text-muted-foreground ml-1 tabular-nums">
+            {currentIndex + 1}/{images.length}
+          </span>
         </div>
       )}
     </div>
@@ -464,8 +472,8 @@ function AddItemSheet({ open, onClose, onSuccess }: {
                   className={cn(
                     'glass-pill px-3 py-1.5 text-footnote tap-scale transition-all',
                     category === cat.value
-                      ? 'bg-primary/15 text-primary border-primary/30 font-semibold'
-                      : 'text-foreground'
+                      ? 'bg-primary/15 text-primary border-primary/30 font-semibold shadow-sm shadow-primary/10'
+                      : 'text-foreground hover:bg-muted/40'
                   )}
                 >
                   {cat.icon} {cat.label}
@@ -1197,6 +1205,15 @@ function EmptyState({ type }: { type: 'wishlist' | 'purchased' }) {
             ? 'Pegá el link de un producto y la app arma todo sola. Probá con cualquier tienda argentina.'
             : 'Cuando marques productos como comprados, aparecen acá.'}
         </p>
+        {type === 'wishlist' && (
+          <div className="flex flex-wrap justify-center gap-2 pt-2">
+            {['MercadoLibre', 'TiendaNube', 'Zara', 'Nike'].map((store) => (
+              <span key={store} className="glass-pill px-3 py-1 text-caption text-muted-foreground">
+                {store}
+              </span>
+            ))}
+          </div>
+        )}
       </div>
     </motion.div>
   )
@@ -1329,8 +1346,8 @@ export default function WishListApp() {
               className={cn(
                 'glass-pill px-3 py-1.5 text-footnote whitespace-nowrap tap-scale transition-all flex-shrink-0',
                 selectedCategory === cat.value
-                  ? 'bg-primary/15 text-primary border-primary/30 font-semibold'
-                  : 'text-foreground'
+                  ? 'bg-primary/15 text-primary border-primary/30 font-semibold shadow-sm shadow-primary/10'
+                  : 'text-foreground hover:bg-muted/40'
               )}
             >
               {cat.icon} {cat.label}
