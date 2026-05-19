@@ -34,8 +34,21 @@ export async function POST(req: NextRequest) {
       }, { status: 400 })
     }
 
-    const sizeGuide = item.sizeGuide
-    if (!sizeGuide || sizeGuide.trim().length < 20) {
+    // Extract size guide text and size guide image URLs
+    const sizeGuideRaw = item.sizeGuide || ''
+    
+    // Extract image URLs from the embedded format [IMÁGENES_GUÍA_TALLES:url1|url2]
+    const sizeGuideImageMatch = sizeGuideRaw.match(/\[IMÁGENES_GUÍA_TALLES:([^\]]+)\]/)
+    const sizeGuideImageUrls: string[] = sizeGuideImageMatch?.[1]
+      ? sizeGuideImageMatch[1].split('|').filter(Boolean)
+      : []
+    
+    // Clean the size guide text by removing the image marker
+    const sizeGuideText = sizeGuideRaw
+      .replace(/\[IMÁGENES_GUÍA_TALLES:[^\]]+\]/g, '')
+      .trim()
+
+    if (!sizeGuideText && sizeGuideImageUrls.length === 0) {
       return NextResponse.json({
         recommendedSize: null,
         confidence: 'baja',
@@ -58,23 +71,34 @@ export async function POST(req: NextRequest) {
       profile.shoeSize ? `Pie: ${profile.shoeSize}` : '',
     ].filter(Boolean).join('\n')
 
+    // Build the size guide section of the prompt
+    let sizeGuideSection = ''
+    if (sizeGuideText) {
+      sizeGuideSection += `TEXTO DE GUÍA DE TALLES:\n${sizeGuideText}\n\n`
+    }
+    if (sizeGuideImageUrls.length > 0) {
+      sizeGuideSection += `IMÁGENES DE GUÍA DE TALLES (URLs):\n${sizeGuideImageUrls.map((u, i) => `${i + 1}. ${u}`).join('\n')}\n\n`
+      sizeGuideSection += `NOTA: La guía de talles puede estar en formato imagen. Si el texto de la guía no contiene una tabla completa, las imágenes pueden tener la tabla de medidas. Usá tu conocimiento sobre talles estándar de la marca/tienda si la guía específica no es suficiente.\n`
+    }
+
     const prompt = `Eres un asesor de talles experto. Analiza las medidas del usuario y la guía de talles del producto para recomendar el talle ideal.
 
 CATEGORÍA DEL PRODUCTO: ${item.category}
 TÍTULO: ${item.title}
+MARCA: ${item.brand || 'No especificada'}
+TIENDA: ${item.store || 'No especificada'}
 
 MEDIDAS DEL USUARIO:
 ${measurementsText}
 
-GUÍA DE TALLES DEL PRODUCTO:
-${sizeGuide}
-
+${sizeGuideSection}
 INSTRUCCIONES:
 1. Analiza la guía de talles del producto cuidadosamente
 2. Compara con las medidas del usuario
 3. Para ropa: prioriza pecho/cintura/cadera según tipo de prenda
 4. Para calzado: usa la medida del pie
 5. Si las medidas del usuario caen entre dos talles, recomienda el talle más grande
+6. Si la guía de talles está como imagen y no puedes leerla, usa tu conocimiento sobre talles estándar de la marca/tienda para dar la mejor recomendación posible, indicando confianza "media" o "baja"
 
 Responde SOLO con JSON válido (sin markdown ni code fences):
 {

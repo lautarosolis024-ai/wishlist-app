@@ -66,6 +66,7 @@ interface ScrapeResult {
   description: string | null
   images: string[]
   sizeGuide: string | null
+  sizeGuideImageUrls: string[]
   category: string
   color: string | null
 }
@@ -310,7 +311,13 @@ function AddItemSheet({ open, onClose, onSuccess }: {
           store: scraped!.store,
           description: scraped!.description,
           images: scraped!.images,
-          sizeGuide: scraped!.sizeGuide,
+          sizeGuide: scraped!.sizeGuide
+            ? (scraped!.sizeGuideImageUrls?.length
+              ? scraped!.sizeGuide + '\n\n[IMÁGENES_GUÍA_TALLES:' + scraped!.sizeGuideImageUrls.join('|') + ']'
+              : scraped!.sizeGuide)
+            : (scraped!.sizeGuideImageUrls?.length
+              ? '[IMÁGENES_GUÍA_TALLES:' + scraped!.sizeGuideImageUrls.join('|') + ']'
+              : null),
           category,
           notes: notes || null,
         }),
@@ -665,6 +672,15 @@ function ItemDetailSheet({ item, open, onClose }: {
     ? (() => { try { return JSON.parse(item.sizeReason) } catch { return null } })()
     : null
 
+  // Extract size guide image URLs from the sizeGuide field
+  const sizeGuideImageUrls: string[] = item?.sizeGuide
+    ? (() => {
+        const match = item.sizeGuide.match(/\[IMÁGENES_GUÍA_TALLES:([^\]]+)\]/)
+        if (match?.[1]) return match[1].split('|').filter(Boolean)
+        return []
+      })()
+    : []
+
   const recommendMutation = useMutation({
     mutationFn: () => recommendSize(item!.id),
     onSuccess: (data) => {
@@ -884,6 +900,27 @@ function ItemDetailSheet({ item, open, onClose }: {
                             <p className="text-footnote text-muted-foreground">
                               Alternativa: {(sizeRec || sizeReason)?.alternative}
                             </p>
+                          )}
+                          {/* Size guide images */}
+                          {sizeGuideImageUrls.length > 0 && (
+                            <div className="mt-3 space-y-2">
+                              <p className="text-footnote text-muted-foreground font-semibold">Guía de talles del producto:</p>
+                              <div className="flex gap-2 overflow-x-auto no-scrollbar momentum-scroll pb-1">
+                                {sizeGuideImageUrls.map((sgUrl, i) => (
+                                  <div key={i} className="flex-shrink-0 w-48 h-48 rounded-[12px] bg-muted/30 overflow-hidden">
+                                    <img
+                                      src={sgUrl}
+                                      alt={`Guía de talles ${i + 1}`}
+                                      className="w-full h-full object-contain"
+                                      loading="lazy"
+                                      onError={(e) => {
+                                        (e.target as HTMLImageElement).style.display = 'none'
+                                      }}
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
                           )}
                         </>
                       )}
